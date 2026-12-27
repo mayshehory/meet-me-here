@@ -2,7 +2,7 @@
 
 **Where should the driver stop for you?**
 
-▶ **Live demo:** https://mayshehory.github.io/meetmehere/
+▶ **Live demo:** https://mayshehory.github.io/meet-me-here/
 
 Hitchhiking has an awkward coordination problem: the driver knows their
 route, the hitchhiker knows where they are, and neither knows the best
