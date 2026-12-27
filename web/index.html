@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeetMeHere — איפה לעצור לי?</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{--bg:#f6f3ec;--card:#fffdf8;--ink:#21312b;--muted:#6b7a72;--accent:#0e7c61;--accent2:#f2b33d;--bad:#b3402e;--line:#e3ddd0}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--ink);direction:rtl;text-align:right}
+  select,input,.hint,.meta,.result,.upload{text-align:right}
+  input[type=time]{direction:ltr}
+  #map{direction:ltr}
+  .leaflet-popup-content{direction:rtl;text-align:right}
+  header{padding:28px 20px 8px;max-width:1080px;margin:auto}
+  h1{margin:0;font-size:34px;letter-spacing:-.5px}
+  h1 .pin{color:var(--accent)}
+  .sub{color:var(--muted);margin:6px 0 0;font-size:16px}
+  main{max-width:1080px;margin:auto;padding:16px 20px 40px;display:grid;grid-template-columns:380px 1fr;gap:18px}
+  @media(max-width:860px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 2px 10px rgba(33,49,43,.05)}
+  label{display:block;font-weight:600;margin:14px 0 6px;font-size:14px}
+  label:first-child{margin-top:0}
+  select,input[type=text],input[type=time]{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px;color:var(--ink)}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+  .modes button{padding:10px 4px;border:1px solid var(--line);background:#fff;border-radius:10px;cursor:pointer;font-size:14px;color:var(--ink)}
+  .modes button.active{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+  input[type=range]{width:100%}
+  .hint{color:var(--muted);font-size:13px;line-height:1.5}
+  .upload{border:1.5px dashed var(--line);border-radius:12px;padding:14px;text-align:center;background:#fff;cursor:pointer}
+  .upload img{max-width:100%;border-radius:10px;margin-top:10px}
+  #go{width:100%;margin-top:18px;padding:14px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:17px;font-weight:700;cursor:pointer}
+  #go:hover{filter:brightness(1.07)}
+  #map{height:340px;border-radius:14px;border:1px solid var(--line);z-index:0}
+  .result{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:12px;background:#fff}
+  .result.best{border-color:var(--accent);box-shadow:0 0 0 2px rgba(14,124,97,.15)}
+  .result h3{margin:0 0 6px;font-size:18px}
+  .badge{display:inline-block;background:var(--accent2);color:#4a3200;font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;margin-inline-start:8px;vertical-align:2px}
+  .meta{color:var(--muted);font-size:14px;line-height:1.7}
+  .meta b{color:var(--ink)}
+  .infeasible{opacity:.65}
+  .warn{color:var(--bad);font-weight:600}
+  .share{margin-top:10px;padding:9px 14px;border:1px solid var(--accent);color:var(--accent);background:#fff;border-radius:10px;cursor:pointer;font-weight:600}
+  h2{margin:4px 0 10px;font-size:20px}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="pin">📍</span> MeetMeHere</h1>
+  <p class="sub">הנהג אומר מאיפה לאיפה הוא נוסע, את אומרת מאיפה את באה — ואנחנו מחשבים איפה כדאי להיפגש, ומתי כל אחד צריך לצאת.</p>
+</header>
+<main>
+  <section class="card">
+    <label>נקודת ההתחלה של הנהג</label>
+    <select id="driverOrigin"></select>
+
+    <label>היעד של הנהג (לא חובה)</label>
+    <select id="driverDest"></select>
+    <p class="hint">אם לא תבחרי, נניח שהיעד של הנהג זהה ליעד שלך.</p>
+
+    <label>נקודת ההתחלה שלי</label>
+    <select id="myOrigin"></select>
+
+    <label>היעד שלי</label>
+    <select id="myDest"></select>
+
+    <label>צילום מסלול מהנהג (Waze / Google Maps) — לא חובה</label>
+    <div class="upload" id="uploadBox">
+      <div>📷 לחצי להעלאת צילום מסך של המסלול</div>
+      <div class="hint">בשלב זה מאשרים ידנית את נקודות ההתחלה והיעד למעלה. חילוץ אוטומטי של המסלול מהתמונה הוא השלב הבא בפיתוח.</div>
+      <img id="routeImg" alt="" hidden>
+    </div>
+    <input type="file" id="routeFile" accept="image/*" hidden>
+
+    <label>זמן</label>
+    <div class="modes" id="modes">
+      <button data-mode="now" class="active">יציאה עכשיו</button>
+      <button data-mode="departure">יציאת הנהג בשעה</button>
+      <button data-mode="arrival">הגעה ליעד עד</button>
+    </div>
+    <div id="timeWrap" hidden>
+      <label id="timeLabel">שעה</label>
+      <input type="time" id="timeInput">
+    </div>
+    <p class="hint" id="nowHint">במצב "עכשיו" המערכת מחליטה מי יוצא מיד ומי יכול לצאת קצת אחר כך, כדי שאף אחד לא יחכה סתם בצד הדרך.</p>
+
+    <div class="row">
+      <div>
+        <label>עיקוף מקסימלי לנהג: <span id="detourVal">5</span> דק׳</label>
+        <input type="range" id="maxDetour" min="0" max="15" value="5">
+      </div>
+      <div>
+        <label>מרווח ביטחון: <span id="bufferVal">10</span> דק׳</label>
+        <input type="range" id="buffer" min="0" max="30" step="5" value="10">
+      </div>
+    </div>
+
+    <p class="hint"><b>מרווח ביטחון</b> = כמה דקות לפני הנהג את רוצה להגיע לנקודת המפגש, כדי שעיכוב קטן באוטובוס או ברכבת לא יגרום לך לפספס את הטרמפ. מרווח גדול יותר = פחות סיכון, אבל יותר זמן המתנה בתחנה.</p>
+
+    <button id="go">חשבי נקודת מפגש</button>
+    <p class="hint">זמני התחבורה הציבורית נשלפים בזמן אמת מ-Transitous, על בסיס נתוני ה-GTFS של משרד התחבורה. אם השליפה נכשלת, מוצגת הערכה ומצוין שזו הערכה.</p>
+  </section>
+
+  <section>
+    <div class="card">
+      <h2>המפה</h2>
+      <div id="map"></div>
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h2>נקודות מפגש מומלצות</h2>
+      <div id="results"><p class="hint">מלאי את הפרטים ולחצי "חשבי נקודת מפגש".</p></div>
+    </div>
+  </section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+const PLACES = {
+  kikar:{name:"כיכר המדינה, תל אביב",lat:32.0870,lon:34.7890},
+  telaviv:{name:"תל אביב (מרכז)",lat:32.0853,lon:34.7818},
+  ramatgan:{name:"רמת גן",lat:32.0680,lon:34.8240},
+  raanana:{name:"רעננה",lat:32.1840,lon:34.8710},
+  rishon:{name:"ראשון לציון",lat:31.9730,lon:34.7920},
+  nachshonim:{name:"מחנה נחשונים",lat:32.0560,lon:34.9670},
+  haifa:{name:"חיפה",lat:32.7940,lon:34.9896},
+  petah:{name:"פתח תקווה",lat:32.0840,lon:34.8878},
+  roshhaayin:{name:"ראש העין",lat:32.0950,lon:34.9500},
+};
+// transit = sample public-transport minutes from Kikar Hamedina, Tel Aviv
+const STOPS = [
+  {name:"תחנת סבידור מרכז",kind:"תחנת רכבת",lat:32.0835,lon:34.7980,transit:12},
+  {name:"תחנת השלום",kind:"תחנת רכבת",lat:32.0730,lon:34.7930,transit:18},
+  {name:"תחנת בני ברק",kind:"תחנת רכבת",lat:32.0860,lon:34.8330,transit:25},
+  {name:"מחלף מורשה",kind:"מחלף",lat:32.1180,lon:34.8390,transit:35},
+  {name:"תחנת קריית אריה, פתח תקווה",kind:"תחנת רכבת",lat:32.1110,lon:34.8630,transit:38},
+  {name:"תחנת רעננה מערב",kind:"תחנת רכבת",lat:32.1840,lon:34.8740,transit:50},
+  {name:"תחנת כפר סבא נורדאו",kind:"תחנת רכבת",lat:32.1700,lon:34.9180,transit:55},
+  {name:"תחנת ראש העין צפון",kind:"תחנת רכבת",lat:32.1130,lon:34.9360,transit:55},
+  {name:"תחנת נתב\"ג",kind:"תחנת רכבת",lat:32.0000,lon:34.8700,transit:30},
+  {name:"תחנת לוד",kind:"תחנת רכבת",lat:31.9450,lon:34.8830,transit:35},
+  {name:"מחלף שוהם",kind:"מחלף",lat:31.9980,lon:34.9450,transit:65},
+  {name:"מחלף נתניה",kind:"מחלף",lat:32.3130,lon:34.8730,transit:55},
+  {name:"מחלף חדרה",kind:"מחלף",lat:32.4450,lon:34.9170,transit:85},
+];
+// Assumed driver routes (waypoints) for known origin>destination pairs.
+const ROUTES = {
+  "raanana>nachshonim":[[32.184,34.871],[32.175,34.907],[32.148,34.936],[32.096,34.923],[32.070,34.950],[32.056,34.967]],
+  "rishon>nachshonim":[[31.973,34.792],[32.000,34.870],[31.998,34.945],[32.050,34.950],[32.056,34.967]],
+  "ramatgan>nachshonim":[[32.068,34.824],[32.086,34.833],[32.118,34.839],[32.096,34.923],[32.070,34.950],[32.056,34.967]],
+  "telaviv>nachshonim":[[32.085,34.782],[32.084,34.798],[32.118,34.839],[32.096,34.923],[32.070,34.950],[32.056,34.967]],
+  "telaviv>haifa":[[32.085,34.782],[32.162,34.845],[32.322,34.853],[32.434,34.920],[32.573,34.953],[32.690,34.940],[32.794,34.990]],
+};
+const SPEED = 60; // km/h, average driver speed assumption
+let mode = "now";
+let map, layerGroup;
+
+const $ = id => document.getElementById(id);
+function fillSelect(id, keys, selected){
+  const sel = $(id);
+  sel.innerHTML = keys.map(k=>`<option value="${k}">${PLACES[k].name}</option>`).join("");
+  sel.value = selected;
+}
+fillSelect("driverOrigin",["ramatgan","raanana","rishon","telaviv","petah","roshhaayin"],"ramatgan");
+fillSelect("driverDest",["nachshonim","haifa","telaviv","petah","roshhaayin"],"nachshonim");
+$("driverDest").insertAdjacentHTML("afterbegin",'<option value="">כמו היעד שלי (ברירת מחדל)</option>');
+$("driverDest").value="";
+fillSelect("myOrigin",["kikar","telaviv","ramatgan","petah"],"kikar");
+fillSelect("myDest",["nachshonim","haifa","telaviv","petah","roshhaayin"],"nachshonim");
+
+$("modes").addEventListener("click", e=>{
+  const btn = e.target.closest("button"); if(!btn) return;
+  mode = btn.dataset.mode;
+  document.querySelectorAll("#modes button").forEach(b=>b.classList.toggle("active",b===btn));
+  $("timeWrap").hidden = mode==="now";
+  $("nowHint").hidden = mode!=="now";
+  $("timeLabel").textContent = mode==="departure" ? "שעת יציאת הנהג" : "שעת הגעה רצויה ליעד";
+  if(mode!=="now" && !$("timeInput").value){
+    const d=new Date(Date.now()+60*60000);
+    $("timeInput").value = String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+  }
+});
+$("maxDetour").addEventListener("input",e=>$("detourVal").textContent=e.target.value);
+$("buffer").addEventListener("input",e=>$("bufferVal").textContent=e.target.value);
+$("uploadBox").addEventListener("click",()=>$("routeFile").click());
+$("routeFile").addEventListener("change",e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const img=$("routeImg"); img.src=URL.createObjectURL(f); img.hidden=false;
+});
+
+function haversine(a,b){
+  const R=6371, rad=x=>x*Math.PI/180;
+  const dLat=rad(b.lat-a.lat), dLon=rad(b.lon-a.lon);
+  const h=Math.sin(dLat/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+function driverDestKey(){
+  // The driver's destination is optional: usually it is the same as mine.
+  return $("driverDest").value || $("myDest").value;
+}
+function routePoints(){
+  const key=$("driverOrigin").value+">"+driverDestKey();
+  if(ROUTES[key]) return ROUTES[key].map(([lat,lon])=>({lat,lon}));
+  return [PLACES[$("driverOrigin").value], PLACES[driverDestKey()]];
+}
+function routeLength(route){
+  let s=0; for(let i=0;i<route.length-1;i++) s+=haversine(route[i],route[i+1]); return s;
+}
+// distance from point to route polyline + progress (0..1) along it
+function distToRoute(p, route){
+  const R=6371, refLat=route.reduce((s,q)=>s+q.lat,0)/route.length;
+  const xy=q=>[q.lon*Math.PI/180*R*Math.cos(refLat*Math.PI/180), q.lat*Math.PI/180*R];
+  const P=xy(p), pts=route.map(xy);
+  const segLen=pts.slice(1).map((b,i)=>Math.hypot(b[0]-pts[i][0],b[1]-pts[i][1]));
+  const total=segLen.reduce((a,b)=>a+b,0)||1;
+  let best=Infinity, bestProg=0, travelled=0;
+  for(let i=0;i<pts.length-1;i++){
+    const [sx,sy]=pts[i],[ex,ey]=pts[i+1],dx=ex-sx,dy=ey-sy;
+    const len2=dx*dx+dy*dy;
+    let f=len2?((P[0]-sx)*dx+(P[1]-sy)*dy)/len2:0;
+    f=Math.max(0,Math.min(1,f));
+    const d=Math.hypot(P[0]-(sx+f*dx),P[1]-(sy+f*dy));
+    if(d<best){best=d;bestProg=(travelled+f*segLen[i])/total;}
+    travelled+=segLen[i];
+  }
+  return {km:best, progress:bestProg};
+}
+function transitMinutes(stop){
+  if($("myOrigin").value==="kikar") return stop.transit;
+  // rough estimate for other origins until real transit data is connected
+  return Math.round(haversine(PLACES[$("myOrigin").value],stop)/25*60+10);
+}
+function clock(mins){
+  mins=((Math.round(mins)%1440)+1440)%1440;
+  return String(Math.floor(mins/60)).padStart(2,"0")+":"+String(mins%60).padStart(2,"0");
+}
+function nowMinutes(){const d=new Date();return d.getHours()*60+d.getMinutes();}
+
+function plan(){
+  const route=routePoints();
+  const driveTotal=routeLength(route)/SPEED*60;
+  const maxDetour=+$("maxDetour").value, buffer=+$("buffer").value;
+  const now=nowMinutes();
+  let driverDeparture=null;
+  if(mode==="departure"||mode==="arrival"){
+    const [h,m]=$("timeInput").value.split(":").map(Number);
+    const t=h*60+m;
+    driverDeparture = mode==="departure" ? t : t-driveTotal;
+  }
+  const results=STOPS.map(stop=>{
+    const {km,progress}=distToRoute(stop,route);
+    const detourMin=2*km/SPEED*60;
+    const transit=transitMinutes(stop);
+    const driverToStop=progress*driveTotal;
+    const remaining=driveTotal-driverToStop;
+    let myLeave, driverLeave, meet, arriveDest, feasible=detourMin<=maxDetour, note="";
+    if(mode==="now"){
+      // Whoever would arrive first can delay leaving; the other leaves now.
+      meet=now+Math.max(driverToStop, transit+buffer);
+      driverLeave=meet-driverToStop;
+      myLeave=meet-buffer-transit;
+      arriveDest=meet+remaining;
+    }else{
+      driverLeave=driverDeparture;
+      meet=driverLeave+driverToStop;
+      myLeave=meet-buffer-transit;
+      arriveDest=driverLeave+driveTotal;
+      if(myLeave<now){feasible=false;note="היית צריכה לצאת כבר — בחרי שעה מאוחרת יותר או נקודה קרובה יותר.";}
+    }
+    const total=arriveDest-myLeave;
+    const score=total+4*detourMin;
+    return {stop,detourMin,transit,myLeave,driverLeave,meet,arriveDest,total,score,feasible,note,
+            driverToStop,remaining,source:"הערכה",legs:""};
+  }).sort((a,b)=>(b.feasible-a.feasible)||(a.score-b.score));
+  return {route,results};
+}
+
+const transitCache=new Map();
+const MODE_HE={WALK:"הליכה",BUS:"אוטובוס",RAIL:"רכבת",REGIONAL_RAIL:"רכבת",SUBURBAN:"רכבת",TRAM:"רכבת קלה",METRO:"מטרו",FERRY:"מעבורת"};
+async function fetchTransit(result){
+  const origin=PLACES[$("myOrigin").value];
+  const buffer=+$("buffer").value;
+  const arriveBy=mode!=="now";
+  const target=new Date();
+  if(arriveBy){
+    const mins=result.meet-buffer;
+    target.setHours(Math.floor(mins/60),Math.round(mins%60),0,0);
+  }
+  const cacheKey=[origin.lat,origin.lon,result.stop.lat,result.stop.lon,
+                  target.toISOString().slice(0,15),arriveBy].join("|");
+  if(transitCache.has(cacheKey)) return transitCache.get(cacheKey);
+  const params=new URLSearchParams({
+    fromPlace:`${origin.lat},${origin.lon}`,
+    toPlace:`${result.stop.lat},${result.stop.lon}`,
+    time:target.toISOString(),
+    arriveBy:String(arriveBy),
+    numItineraries:"3",
+  });
+  const promise=(async()=>{
+    const resp=await fetch("https://api.transitous.org/api/v6/plan?"+params);
+    if(!resp.ok) throw new Error("transit api "+resp.status);
+    const data=await resp.json();
+    const its=data.itineraries||[];
+    if(!its.length) throw new Error("no itinerary");
+    let best;
+    if(arriveBy){
+      const onTime=its.filter(it=>new Date(it.endTime)<=new Date(target.getTime()+10*60000));
+      best=(onTime.length?onTime:its).sort((a,b)=>new Date(b.startTime)-new Date(a.startTime))[0];
+    }else{
+      best=its.sort((a,b)=>a.duration-b.duration)[0];
+    }
+    const legs=(best.legs||[])
+      .filter(l=>l.mode!=="WALK"||l.duration>300)
+      .map(l=>{
+        const name=MODE_HE[l.mode]||l.mode;
+        const line=l.routeShortName?` ${l.routeShortName}`:"";
+        return `${name}${line}`;
+      }).join(" ← ");
+    return {
+      transit:Math.round(best.duration/60),
+      start:new Date(best.startTime),
+      end:new Date(best.endTime),
+      legs,
+    };
+  })();
+  transitCache.set(cacheKey,promise);
+  return promise;
+}
+async function enrichWithRealTransit(results){
+  const buffer=+$("buffer").value, now=nowMinutes(), maxDetour=+$("maxDetour").value;
+  const candidates=results.filter(r=>r.detourMin<=maxDetour).slice(0,6);
+  await Promise.all(candidates.map(async r=>{
+    try{
+      const real=await fetchTransit(r);
+      r.transit=real.transit;
+      r.legs=real.legs;
+      r.source="נתוני תחבורה אמיתיים (Transitous / משרד התחבורה)";
+      if(mode==="now"){
+        r.meet=now+Math.max(r.driverToStop,r.transit+buffer);
+        r.driverLeave=r.meet-r.driverToStop;
+        r.myLeave=r.meet-buffer-r.transit;
+        r.arriveDest=r.meet+r.remaining;
+      }else{
+        r.myLeave=real.start.getHours()*60+real.start.getMinutes();
+        r.feasible=r.detourMin<=maxDetour && r.myLeave>=now-1;
+        r.note=r.feasible?"":r.note;
+      }
+      r.total=r.arriveDest-r.myLeave;
+      r.score=r.total+4*r.detourMin;
+    }catch(e){
+      r.source="הערכה (שליפת נתונים אמיתיים נכשלה: "+e.message+")";
+    }
+  }));
+  results.sort((a,b)=>(b.feasible-a.feasible)||(a.score-b.score));
+}
+async function render(){
+  const btn=$("go");
+  btn.disabled=true; btn.textContent="מחשבת עם נתוני תחבורה אמיתיים…";
+  const {route,results}=plan();
+  try{ await enrichWithRealTransit(results); }
+  finally{ btn.disabled=false; btn.textContent="חשבי נקודת מפגש"; }
+  const box=$("results");
+  const feasible=results.filter(r=>r.feasible).slice(0,3);
+  const shown=feasible.length?feasible:results.slice(0,3);
+  let html="";
+  if(!feasible.length){
+    html+=`<p class="warn">אין נקודת מפגש טובה תחת הכללים שבחרת. נסי להגדיל את העיקוף המותר, להקדים יציאה, או לבחור שעה אחרת. אלה האפשרויות הקרובות ביותר:</p>`;
+  }
+  shown.forEach((r,i)=>{
+    const whoNow = mode==="now"
+      ? (r.myLeave<=nowMinutes()+1 && r.driverLeave>nowMinutes()+1
+          ? `<b>את יוצאת עכשיו</b>, הנהג יכול לצאת ב-${clock(r.driverLeave)}`
+          : r.driverLeave<=nowMinutes()+1 && r.myLeave>nowMinutes()+1
+          ? `<b>הנהג יוצא עכשיו</b>, את יכולה לצאת ב-${clock(r.myLeave)}`
+          : `<b>שניכם יוצאים עכשיו</b>`)
+      : `את יוצאת מהבית ב-<b>${clock(r.myLeave)}</b>, הנהג יוצא ב-${clock(r.driverLeave)}`;
+    const share=`היי, הכי נוח לי שתאסוף אותי מ${r.stop.name} בערך ב-${clock(r.meet)}. זה על הדרך שלך, בלי עיקוף כמעט. תודה!`;
+    html+=`<div class="result ${i===0&&r.feasible?"best":""} ${r.feasible?"":"infeasible"}">
+      <h3>${i+1}. ${r.stop.name}${i===0&&r.feasible?'<span class="badge">ההמלצה שלנו</span>':""}</h3>
+      <div class="meta">
+        ${whoNow}<br>
+        תחבורה ציבורית בשבילך: <b>${r.transit} דק׳</b> · עיקוף לנהג: <b>כ-${Math.round(r.detourMin)} דק׳</b><br>
+        נפגשים בערך ב-<b>${clock(r.meet)}</b> · מגיעים ליעד ב-<b>${clock(r.arriveDest)}</b> · זמן כולל מהבית: ${Math.round(r.total)} דק׳
+        ${r.legs?`<br>מסלול תחבורה ציבורית: ${r.legs}`:""}
+        <br><span class="hint">מקור זמן התחבורה: ${r.source}</span>
+        ${r.note?`<br><span class="warn">${r.note}</span>`:""}
+      </div>
+      <button class="share" data-share="${share.replace(/"/g,"&quot;")}">העתיקי הודעה לנהג</button>
+    </div>`;
+  });
+  box.innerHTML=html;
+  box.querySelectorAll(".share").forEach(b=>b.addEventListener("click",()=>{
+    navigator.clipboard.writeText(b.dataset.share);
+    b.textContent="הועתק ✓";
+    setTimeout(()=>b.textContent="העתיקי הודעה לנהג",1800);
+  }));
+  drawMap(route,shown);
+}
+function drawMap(route,shown){
+  if(typeof L==="undefined") return;
+  if(!map){
+    map=L.map("map").setView([32.08,34.87],10);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(map);
+    layerGroup=L.layerGroup().addTo(map);
+  }
+  layerGroup.clearLayers();
+  const line=L.polyline(route.map(p=>[p.lat,p.lon]),{color:"#0e7c61",weight:4}).addTo(layerGroup);
+  const dO=PLACES[$("driverOrigin").value], dD=PLACES[driverDestKey()], mine=PLACES[$("myOrigin").value];
+  L.marker([dO.lat,dO.lon]).addTo(layerGroup).bindPopup("הנהג יוצא: "+dO.name);
+  L.marker([dD.lat,dD.lon]).addTo(layerGroup).bindPopup("יעד הנהג: "+dD.name);
+  L.marker([mine.lat,mine.lon]).addTo(layerGroup).bindPopup("אני יוצאת: "+mine.name);
+  shown.forEach((r,i)=>{
+    L.circleMarker([r.stop.lat,r.stop.lon],{radius:i===0?11:8,color:"#b3402e",fillColor:"#f2b33d",fillOpacity:.9})
+      .addTo(layerGroup).bindPopup(`${i+1}. ${r.stop.name}`);
+  });
+  map.fitBounds(line.getBounds().pad(0.15));
+}
+$("go").addEventListener("click",render);
+render();
+</script>
+</body>
+</html>
